@@ -1,0 +1,9 @@
+# 배포 · 실행 부산물
+.vercel/
+__pycache__/
+*.pyc
+.env
+.env.*
+my_data.db
+
+HANDOFF.md

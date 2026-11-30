@@ -1,0 +1,50 @@
+{
+  "id": "views_index_by_hook",
+  "name": "훅 유형별 조회 배수",
+  "purpose": "첫 장면의 훅 유형마다 게시물이 평소보다 몇 배 조회됐는지 잰다",
+  "kind": "base",
+  "shape": "series",
+  "unit": "배",
+  "scale": 1,
+  "decimals": 2,
+  "elements": {
+    "numerator": "같은 훅의 게시물마다 «조회 ÷ 같은 계정 · 같은 형식 게시물의 같은 12개월 조회 중앙값»을 내고, 그 배수들의 중앙값을 낸다. 1.0이 평소",
+    "denominator": "없음 (배수의 중앙값 자체가 값)",
+    "period": "기준월을 포함한 최근 12개월에 올린 게시물",
+    "filter": "콘텐츠 속성 태그가 있는 게시물. 계정 · 형식마다 조회 규모가 달라 배수로 맞춘 뒤 모은다",
+    "exclusion": "같은 post_id가 두 번 있으면 한 번만 센다. 광고 게시물(boosted = Y)은 뺀다 — 광고 글 조회에는 유료 노출이 섞여 있다(30일째 광고 글 341개: 광고 노출 합이 조회 합의 82%). 게시 후 30일째 숫자가 아닌 글은 뺀다 — 2024-01~06은 게시 후 7일째에 받은 숫자이고, 2025-12는 아직 30일이 안 됐다. 그런 글이 그 칸의 절반을 넘으면 값을 내지 않고 이유를 적는다. 2024-01~06의 영어 훅 이름(result_first · question · list · before_after · none)은 한글 이름으로 합친다",
+    "min_sample": {
+      "value": 30,
+      "applies_to": "n",
+      "action": "fade",
+      "label": "게시물",
+      "reason": "게시물이 30개보다 적은 칸은 우연히 높거나 낮게 나올 수 있어 흐리게 보여 준다"
+    }
+  },
+  "sql": "WITH p AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (\n  SELECT post_id, p.account_id, p.format, p.views, strftime(p.posted_date, '%Y-%m') AS month,\n         CASE a.hook_type WHEN 'result_first' THEN '결과먼저' WHEN 'question' THEN '질문' WHEN 'list' THEN '숫자·리스트'\n                         WHEN 'before_after' THEN '비포애프터' WHEN 'none' THEN '없음' ELSE a.hook_type END AS grp\n  FROM p JOIN content_attributes a USING (post_id)\n  WHERE p.rn = 1 AND p.boosted = 'N' AND p.recorded_date - p.posted_date = 30\n),\nm AS (SELECT DISTINCT strftime(posted_date, '%Y-%m') AS month FROM posts),\nw AS (\n  SELECT m.month AS wm, b.*\n  FROM m JOIN b ON b.month BETWEEN strftime(CAST(m.month || '-01' AS DATE) - INTERVAL 11 MONTH, '%Y-%m') AND m.month\n),\nr AS (SELECT *, views / MEDIAN(views) OVER (PARTITION BY wm, account_id, format) AS rel FROM w)\nSELECT wm AS month, grp, MEDIAN(rel) AS numerator, COUNT(*) AS n\nFROM r\nGROUP BY ALL\nORDER BY 1, 2",
+  "sources": [
+    "posts.post_id",
+    "posts.account_id",
+    "posts.format",
+    "posts.posted_date",
+    "posts.recorded_date",
+    "posts.boosted",
+    "posts.views",
+    "content_attributes.post_id",
+    "content_attributes.hook_type"
+  ],
+  "rejected": [
+    {
+      "name": "계정 · 형식을 맞추지 않고 12개월 전체 중앙값 대비",
+      "sql": "WITH p AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (\n  SELECT post_id, p.account_id, p.format, p.views, strftime(p.posted_date, '%Y-%m') AS month,\n         CASE a.hook_type WHEN 'result_first' THEN '결과먼저' WHEN 'question' THEN '질문' WHEN 'list' THEN '숫자·리스트'\n                         WHEN 'before_after' THEN '비포애프터' WHEN 'none' THEN '없음' ELSE a.hook_type END AS grp\n  FROM p JOIN content_attributes a USING (post_id)\n  WHERE p.rn = 1 AND p.boosted = 'N' AND p.recorded_date - p.posted_date = 30\n),\nm AS (SELECT DISTINCT strftime(posted_date, '%Y-%m') AS month FROM posts),\nw AS (\n  SELECT m.month AS wm, b.*\n  FROM m JOIN b ON b.month BETWEEN strftime(CAST(m.month || '-01' AS DATE) - INTERVAL 11 MONTH, '%Y-%m') AND m.month\n),\nr AS (SELECT *, views / MEDIAN(views) OVER (PARTITION BY wm) AS rel FROM w)\nSELECT wm AS month, grp, MEDIAN(rel) AS numerator, COUNT(*) AS n\nFROM r\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "계정 · 형식마다 조회 규모가 10배 넘게 달라, 큰 계정(A_TT)에 많이 쓴 훅이 높게 나온다"
+    },
+    {
+      "name": "영어 훅 이름을 그대로 두기",
+      "sql": "WITH p AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (\n  SELECT post_id, p.account_id, p.format, p.views, strftime(p.posted_date, '%Y-%m') AS month,\n         a.hook_type AS grp\n  FROM p JOIN content_attributes a USING (post_id)\n  WHERE p.rn = 1 AND p.boosted = 'N' AND p.recorded_date - p.posted_date = 30\n),\nm AS (SELECT DISTINCT strftime(posted_date, '%Y-%m') AS month FROM posts),\nw AS (\n  SELECT m.month AS wm, b.*\n  FROM m JOIN b ON b.month BETWEEN strftime(CAST(m.month || '-01' AS DATE) - INTERVAL 11 MONTH, '%Y-%m') AND m.month\n),\nr AS (SELECT *, views / MEDIAN(views) OVER (PARTITION BY wm, account_id, format) AS rel FROM w)\nSELECT wm AS month, grp, MEDIAN(rel) AS numerator, COUNT(*) AS n\nFROM r\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "2024-01~06 태그는 영어 코드(result_first 등)라, 같은 훅이 두 줄로 갈라진다"
+    }
+  ],
+  "unanswerable": "훅이 조회를 늘렸는지(인과). 훅을 고른 사람이 좋은 소재에 특정 훅을 썼을 수 있다.",
+  "decision": "2026-11-30 사용자 결정: 영어 훅 이름은 한글로 합친다"
+}

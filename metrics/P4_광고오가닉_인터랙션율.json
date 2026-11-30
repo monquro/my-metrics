@@ -1,0 +1,54 @@
+{
+  "id": "ad_organic_interaction_rate",
+  "name": "광고 글 · 오가닉 인터랙션율",
+  "purpose": "광고를 붙인 글과 안 붙인 글을 따로 떼어, 각각 조회 대비 반응이 몇 %였는지 계정마다 잰다",
+  "kind": "base",
+  "shape": "series",
+  "unit": "%",
+  "scale": 100,
+  "decimals": 2,
+  "elements": {
+    "numerator": "인터랙션 합. IG = 좋아요 + 댓글 + 저장 + 공유, TT = 좋아요 + 댓글 + 공유 (회사 규칙)",
+    "denominator": "같은 글들의 조회(views) 합. 광고 글의 조회에는 유료 노출이 들어 있다",
+    "period": "기준월을 포함한 최근 12개월에 올린 게시물",
+    "filter": "계정마다 광고 글(boosted = Y)과 오가닉(boosted = N)을 따로",
+    "exclusion": "같은 post_id가 두 번 있으면 한 번만 센다. 게시 후 30일째 숫자가 아닌 글은 뺀다(2024-01~06은 7일째, 2025-12는 30일 안 됨). 광고 글은 빼지 않고 따로 묶는다. 광고 글과 오가닉의 조회 비교는 하지 않는다 — 30일째 광고 글 341개에서 광고 노출 합이 조회 합의 82%이고, 조회에서 광고 노출을 빼면 78개가 음수라 둘 다 오해를 부른다",
+    "min_sample": {
+      "value": 20,
+      "applies_to": "n",
+      "action": "fade",
+      "label": "게시물",
+      "reason": "광고 글이 20개보다 적은 계정은 몇 개 글에 율이 크게 흔들려 흐리게 보여 준다"
+    }
+  },
+  "sql": "WITH p AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nr AS (\n  SELECT p.*, strftime(p.posted_date, '%Y-%m') AS month,\n         p.likes + p.comments + p.shares + CASE WHEN ac.platform = 'IG' THEN p.saves ELSE 0 END AS inter\n  FROM p JOIN accounts ac USING (account_id)\n  WHERE p.rn = 1 AND p.recorded_date - p.posted_date = 30\n),\nm AS (SELECT DISTINCT strftime(posted_date, '%Y-%m') AS month FROM posts)\nSELECT m.month, r.account_id || CASE WHEN r.boosted = 'Y' THEN ' · 광고 글' ELSE ' · 오가닉' END AS grp,\n       CAST(SUM(r.inter) AS DOUBLE) AS numerator, CAST(SUM(r.views) AS DOUBLE) AS denominator, COUNT(*) AS n\nFROM m JOIN r ON r.month BETWEEN strftime(CAST(m.month || '-01' AS DATE) - INTERVAL 11 MONTH, '%Y-%m') AND m.month\nGROUP BY ALL\nORDER BY 1, 2",
+  "sources": [
+    "posts.post_id",
+    "posts.account_id",
+    "posts.posted_date",
+    "posts.recorded_date",
+    "posts.boosted",
+    "posts.views",
+    "posts.likes",
+    "posts.comments",
+    "posts.shares",
+    "posts.saves",
+    "accounts.platform"
+  ],
+  "rejected": [
+    {
+      "name": "광고 글 조회에서 광고 노출을 빼고 나누기",
+      "sql": "WITH p AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nr AS (\n  SELECT p.*, strftime(p.posted_date, '%Y-%m') AS month,\n         p.likes + p.comments + p.shares + CASE WHEN ac.platform = 'IG' THEN p.saves ELSE 0 END AS inter,\n         p.views - COALESCE(ad.imp, 0) AS organic_views\n  FROM p JOIN accounts ac USING (account_id)\n  LEFT JOIN (SELECT post_id, SUM(paid_impressions) AS imp FROM ad_spend GROUP BY 1) ad USING (post_id)\n  WHERE p.rn = 1 AND p.recorded_date - p.posted_date = 30\n),\nm AS (SELECT DISTINCT strftime(posted_date, '%Y-%m') AS month FROM posts)\nSELECT m.month, r.account_id || CASE WHEN r.boosted = 'Y' THEN ' · 광고 글' ELSE ' · 오가닉' END AS grp,\n       CAST(SUM(r.inter) AS DOUBLE) AS numerator, CAST(SUM(r.organic_views) AS DOUBLE) AS denominator, COUNT(*) AS n\nFROM m JOIN r ON r.month BETWEEN strftime(CAST(m.month || '-01' AS DATE) - INTERVAL 11 MONTH, '%Y-%m') AND m.month\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "30일째 광고 글 341개 중 78개가 음수가 된다. 광고 노출과 조회는 세는 단위가 달라 뺄 수 없다"
+    },
+    {
+      "name": "광고 글과 오가닉을 합쳐 계정 하나로",
+      "sql": "WITH p AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nr AS (\n  SELECT p.*, strftime(p.posted_date, '%Y-%m') AS month,\n         p.likes + p.comments + p.shares + CASE WHEN ac.platform = 'IG' THEN p.saves ELSE 0 END AS inter\n  FROM p JOIN accounts ac USING (account_id)\n  WHERE p.rn = 1 AND p.recorded_date - p.posted_date = 30\n),\nm AS (SELECT DISTINCT strftime(posted_date, '%Y-%m') AS month FROM posts)\nSELECT m.month, r.account_id AS grp,\n       CAST(SUM(r.inter) AS DOUBLE) AS numerator, CAST(SUM(r.views) AS DOUBLE) AS denominator, COUNT(*) AS n\nFROM m JOIN r ON r.month BETWEEN strftime(CAST(m.month || '-01' AS DATE) - INTERVAL 11 MONTH, '%Y-%m') AND m.month\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "광고 글이 많은 기간은 율이 내려가, 콘텐츠가 나빠진 것처럼 보인다"
+    }
+  ],
+  "caveat": "광고 글 조회는 유료 노출 포함",
+  "must_not_say": "광고를 붙여서 반응이 좋아졌다 (잘 된 글에 광고를 붙였을 수 있다)",
+  "unanswerable": "광고 글의 오가닉 조회(유료 노출과 나눌 수 없다). 광고가 팔로워나 방문으로 이어졌는지.",
+  "decision": "2026-11-30 사용자 결정: 광고 글과 오가닉의 조회 비교는 빼고 인터랙션율과 CPM만 보여 준다"
+}

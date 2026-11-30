@@ -1,0 +1,41 @@
+{
+  "top": ["ig_interaction_rate", "ig_save_share_rate"],
+  "panels": [
+    {
+      "title": "계정별 전년 동월 대비",
+      "question": "계정마다 이번 달이 작년 같은 달보다 나아졌나?",
+      "view": "yoy",
+      "metrics": ["views_per_post_by_account", "save_share_rate_by_account"]
+    },
+    {
+      "title": "콘텐츠 속성별 성과",
+      "question": "어떤 훅 · 영상 길이 · 사람 등장이 평소보다 조회가 잘 나오나?",
+      "view": "bars",
+      "metrics": ["views_index_by_hook", "views_index_by_length", "views_index_by_person"]
+    },
+    {
+      "title": "캠페인 기간 vs 평소",
+      "question": "캠페인 게시물은 같은 계정 · 같은 달 평소 게시물의 몇 배였나?",
+      "view": "campaigns",
+      "metrics": ["campaign_lift"]
+    },
+    {
+      "title": "광고 vs 오가닉",
+      "question": "광고를 붙인 글은 반응률이 오가닉과 어떻게 다르고, 광고 노출 1,000회에 얼마를 썼나?",
+      "view": "ads",
+      "metrics": ["ad_organic_interaction_rate", "ad_cpm"]
+    },
+    {
+      "title": "게시 수 vs 팔로워 증가",
+      "question": "많이 올린 달에 팔로워도 많이 늘었나?",
+      "view": "scatter",
+      "metrics": ["posts_count_by_account", "follower_net_gain", "posts_follower_corr"]
+    },
+    {
+      "title": "오디언스 국가 · 연령",
+      "question": "팔로워의 국가 · 연령이 1년 사이에 바뀌었나?",
+      "view": "audience",
+      "metrics": ["overseas_share", "age_18_34_share", "age_45_plus_share"]
+    }
+  ]
+}

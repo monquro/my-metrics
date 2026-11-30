@@ -1,0 +1,52 @@
+{
+  "id": "views_per_post_by_account",
+  "name": "게시물당 조회 (계정별)",
+  "purpose": "계정마다 그달 올린 오가닉 게시물 한 개가 평균 몇 번 조회됐는지 잰다. 작년 같은 달과 비교한다",
+  "kind": "base",
+  "shape": "series",
+  "unit": "회",
+  "scale": 1,
+  "decimals": 0,
+  "yoy": "pct",
+  "elements": {
+    "numerator": "그달 게시물의 조회(views) 합",
+    "denominator": "그달 게시물 수",
+    "period": "월 단위. 기준은 게시한 달(posted_date). 전년 동월 대비는 12달 전 같은 달과 비교",
+    "filter": "계정마다 따로 (A_IG · A_TT · B_IG · B_TT). IG와 TT는 더하지 않는다",
+    "exclusion": "같은 post_id가 두 번 있으면 한 번만 센다. 광고 게시물(boosted = Y)은 뺀다 — 광고 글 조회에는 유료 노출이 섞여 있다(30일째 광고 글 341개: 광고 노출 합이 조회 합의 82%). 게시 후 30일째 숫자가 아닌 글은 뺀다 — 2024-01~06은 게시 후 7일째에 받은 숫자이고, 2025-12는 아직 30일이 안 됐다. 그런 글이 그 칸의 절반을 넘으면 값을 내지 않고 이유를 적는다",
+    "min_sample": {
+      "value": 10,
+      "applies_to": "n",
+      "label": "게시물",
+      "reason": "게시물이 10개보다 적은 달은 글 한두 개가 평균을 크게 흔든다"
+    }
+  },
+  "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (\n  SELECT *, strftime(posted_date, '%Y-%m') AS month,\n         recorded_date - posted_date AS age_days,\n         posted_date + 30 > (SELECT d FROM last) AS young\n  FROM p\n  WHERE rn = 1 AND boosted = 'N'\n)\nSELECT month, account_id AS grp,\n       CAST(SUM(views) FILTER (WHERE age_days = 30) AS DOUBLE) AS numerator,\n       CAST(COUNT(*) FILTER (WHERE age_days = 30) AS DOUBLE) AS denominator,\n       COUNT(*) FILTER (WHERE age_days = 30) AS n,\n       CASE WHEN COUNT(*) FILTER (WHERE age_days = 30) >= COUNT(*) FILTER (WHERE age_days <> 30) THEN NULL\n            WHEN COUNT(*) FILTER (WHERE young) > 0 THEN '덜 자람 — 게시 후 30일이 안 된 글이 대부분이다'\n            ELSE '게시 후 ' || CAST(MIN(age_days) AS VARCHAR) || '일째에 받은 숫자라 뺐다' END AS note\nFROM b\nGROUP BY ALL\nORDER BY 1, 2",
+  "sources": [
+    "posts.post_id",
+    "posts.account_id",
+    "posts.posted_date",
+    "posts.recorded_date",
+    "posts.boosted",
+    "posts.views"
+  ],
+  "rejected": [
+    {
+      "name": "분석 도구 화면 값으로 (views_total ÷ posts_count)",
+      "sql": "SELECT \"month\", account_id AS grp, CAST(views_total AS DOUBLE) AS numerator, CAST(posts_count AS DOUBLE) AS denominator\nFROM account_monthly\nORDER BY 1, 2",
+      "reason": "화면 값은 광고 글과 중복을 거를 수 없다. 광고 글 수에 따라 크게 흔들려, 2025-09 A_IG 전년 대비가 −45.5%로 나온다(게시물 기준은 +7.4%)"
+    },
+    {
+      "name": "광고 글도 넣기",
+      "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (\n  SELECT *, strftime(posted_date, '%Y-%m') AS month,\n         recorded_date - posted_date AS age_days,\n         posted_date + 30 > (SELECT d FROM last) AS young\n  FROM p\n  WHERE rn = 1\n)\nSELECT month, account_id AS grp,\n       CAST(SUM(views) FILTER (WHERE age_days = 30) AS DOUBLE) AS numerator,\n       CAST(COUNT(*) FILTER (WHERE age_days = 30) AS DOUBLE) AS denominator,\n       COUNT(*) FILTER (WHERE age_days = 30) AS n,\n       CASE WHEN COUNT(*) FILTER (WHERE age_days = 30) >= COUNT(*) FILTER (WHERE age_days <> 30) THEN NULL\n            WHEN COUNT(*) FILTER (WHERE young) > 0 THEN '덜 자람 — 게시 후 30일이 안 된 글이 대부분이다'\n            ELSE '게시 후 ' || CAST(MIN(age_days) AS VARCHAR) || '일째에 받은 숫자라 뺐다' END AS note\nFROM b\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "광고 글 조회에는 유료 노출이 섞여 있어, 그달 광고를 몇 개 붙였는지에 값이 끌려간다"
+    },
+    {
+      "name": "게시 후 30일이 안 된 숫자도 넣기",
+      "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (\n  SELECT *, strftime(posted_date, '%Y-%m') AS month,\n         recorded_date - posted_date AS age_days,\n         posted_date + 30 > (SELECT d FROM last) AS young\n  FROM p\n  WHERE rn = 1 AND boosted = 'N'\n)\nSELECT month, account_id AS grp, CAST(SUM(views) AS DOUBLE) AS numerator, CAST(COUNT(*) AS DOUBLE) AS denominator\nFROM b\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "2024-01~06은 게시 후 7일째 숫자라 작년 값이 작게 잡혀 전년 대비가 부풀고, 2025-12는 덜 자라 작게 나온다"
+    }
+  ],
+  "unanswerable": "조회가 왜 늘거나 줄었는지(콘텐츠 · 알고리즘 · 게시 수 중 무엇 때문인지). 2025-01~06의 전년 대비(작년 같은 달이 7일째 숫자다).",
+  "decision": "2026-11-30 사용자 결정: 화면 값이 아니라 게시물 기준으로 비교"
+}

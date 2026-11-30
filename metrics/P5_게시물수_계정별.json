@@ -1,0 +1,41 @@
+{
+  "id": "posts_count_by_account",
+  "name": "게시물 수 (계정별)",
+  "purpose": "계정마다 그달 올린 게시물이 몇 개였는지 센다",
+  "kind": "base",
+  "shape": "series",
+  "unit": "개",
+  "scale": 1,
+  "decimals": 0,
+  "elements": {
+    "numerator": "그달 올린 게시물 수 (서로 다른 post_id 수)",
+    "denominator": "없음",
+    "period": "월 단위. 기준은 게시한 달(posted_date)",
+    "filter": "계정마다 따로",
+    "exclusion": "같은 post_id가 두 번 있으면 한 번만 센다. 광고 글과 30일 안 된 글도 센다 — «얼마나 올렸나»를 보는 값이라 올린 글은 다 센다",
+    "min_sample": {
+      "value": null,
+      "reason": "올린 글 수를 그대로 세는 값이라 표본 개념이 없다"
+    }
+  },
+  "sql": "SELECT strftime(posted_date, '%Y-%m') AS month, account_id AS grp, COUNT(DISTINCT post_id) AS numerator\nFROM posts\nGROUP BY ALL\nORDER BY 1, 2",
+  "sources": [
+    "posts.post_id",
+    "posts.account_id",
+    "posts.posted_date"
+  ],
+  "rejected": [
+    {
+      "name": "공통 제외(광고 글 · 30일째 규칙)를 그대로 쓰기",
+      "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (\n  SELECT *, strftime(posted_date, '%Y-%m') AS month,\n         recorded_date - posted_date AS age_days,\n         posted_date + 30 > (SELECT d FROM last) AS young\n  FROM p\n  WHERE rn = 1\n)\nSELECT month, account_id AS grp, COUNT(*) FILTER (WHERE boosted = 'N' AND age_days = 30) AS numerator\nFROM b\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "2024-01~06이 0개로 나오고 광고 글이 빠져, 실제로 올린 양과 달라진다"
+    },
+    {
+      "name": "중복 post_id도 그대로 세기",
+      "sql": "SELECT strftime(posted_date, '%Y-%m') AS month, account_id AS grp, COUNT(*) AS numerator\nFROM posts\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "같은 게시물이 두 번 내려받힌 행 22개가 두 번 세진다"
+    }
+  ],
+  "unanswerable": "게시물의 품질 · 형식 차이. 몇 시에 올렸는지.",
+  "decision": "2026-11-30 사용자 결정: 게시 수에는 공통 제외를 쓰지 않고 중복만 거른다"
+}

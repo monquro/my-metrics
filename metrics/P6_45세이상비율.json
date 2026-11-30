@@ -1,0 +1,39 @@
+{
+  "id": "age_45_plus_share",
+  "name": "45세 이상 팔로워 비율 (계정별)",
+  "purpose": "계정마다 팔로워 가운데 45세 이상이 몇 %인지 잰다",
+  "kind": "base",
+  "shape": "series",
+  "unit": "%",
+  "scale": 1,
+  "decimals": 1,
+  "yoy": "pp",
+  "elements": {
+    "numerator": "연령 구간 (45+, 45-54, 55+) 비율의 합 (audience_monthly, 구분 = age)",
+    "denominator": "없음 (분석 도구가 이미 %로 준다)",
+    "period": "월 단위. 전년 동월 대비는 12달 전 같은 달과 %p 차이",
+    "filter": "계정마다 따로",
+    "exclusion": "연령 구간이 2025-01에 바뀌었다(2024: 45+ / 2025: 45-54 · 55+). 45-54와 55+를 더해 45+로 맞춘 뒤 비교한다",
+    "min_sample": {
+      "value": null,
+      "reason": "분석 도구 화면 값이라 표본 수를 알 수 없다"
+    }
+  },
+  "sql": "SELECT \"month\", account_id AS grp, SUM(share_pct) FILTER (WHERE bucket IN ('45+', '45-54', '55+')) AS numerator\nFROM audience_monthly\nWHERE dimension = 'age'\nGROUP BY ALL\nORDER BY 1, 2",
+  "sources": [
+    "audience_monthly.account_id",
+    "audience_monthly.month",
+    "audience_monthly.dimension",
+    "audience_monthly.bucket",
+    "audience_monthly.share_pct"
+  ],
+  "rejected": [
+    {
+      "name": "«45+» 줄만 보기",
+      "sql": "SELECT \"month\", account_id AS grp, SUM(share_pct) FILTER (WHERE bucket IN ('45+')) AS numerator\nFROM audience_monthly\nWHERE dimension = 'age'\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "2025-01에 연령 구간이 45-54 · 55+로 나뉘어, 2025년 값이 비고 전년 비교가 안 된다"
+    }
+  ],
+  "unanswerable": "55세 이상만 따로 본 전년 비교(2024년은 45+로만 있다).",
+  "decision": null
+}

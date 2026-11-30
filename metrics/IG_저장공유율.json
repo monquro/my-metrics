@@ -1,0 +1,58 @@
+{
+  "id": "ig_save_share_rate",
+  "name": "IG 저장·공유율",
+  "purpose": "그달 IG 게시물을 본 횟수 가운데, 가볍게 누르는 좋아요가 아니라 저장 · 공유처럼 깊은 반응이 몇 %였는지 잰다",
+  "kind": "base",
+  "unit": "%",
+  "scale": 100,
+  "decimals": 2,
+  "elements": {
+    "numerator": "그달 IG 게시물의 저장 + 공유 합",
+    "denominator": "그달 IG 게시물의 조회(views) 합",
+    "period": "월 단위. 기준은 게시한 달(posted_date)",
+    "filter": "IG 계정(A_IG · B_IG)만",
+    "exclusion": "같은 post_id가 두 번 있으면 한 번만 센다. 광고 게시물(boosted = Y)은 뺀다 — 광고 글 조회에는 유료 노출이 섞여 있다(30일째 광고 글 341개: 광고 노출 합이 조회 합의 82%). 게시 후 30일째 숫자가 아닌 글은 뺀다 — 2024-01~06은 게시 후 7일째에 받은 숫자이고, 2025-12는 아직 30일이 안 됐다. 그런 글이 그 칸의 절반을 넘으면 값을 내지 않고 이유를 적는다",
+    "min_sample": {
+      "value": 10000,
+      "label": "조회",
+      "reason": "조회가 너무 적은 달은 몇 개 반응으로 %가 크게 흔들린다"
+    }
+  },
+  "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT post_id, account_id, posted_date, recorded_date, boosted, views, reach, likes, comments, saves, shares,\n             ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (SELECT *, recorded_date - posted_date AS age_days, posted_date + 30 > (SELECT d FROM last) AS young\n      FROM p WHERE rn = 1 AND account_id IN ('A_IG', 'B_IG') AND posted_date BETWEEN DATE '{month_start}' AND DATE '{month_end}' AND boosted = 'N')\nSELECT CAST(SUM(saves + shares) FILTER (WHERE age_days = 30) AS DOUBLE) AS numerator,\n       CAST(SUM(views) FILTER (WHERE age_days = 30) AS DOUBLE) AS denominator,\n       COUNT(*) FILTER (WHERE age_days = 30) AS n,\n       CASE WHEN COUNT(*) FILTER (WHERE age_days = 30) >= COUNT(*) FILTER (WHERE age_days <> 30) THEN NULL\n            WHEN COUNT(*) FILTER (WHERE young) > 0 THEN '덜 자람 — 게시 후 30일이 안 된 글이 대부분이다'\n            ELSE '게시 후 ' || CAST(MIN(age_days) AS VARCHAR) || '일째에 받은 숫자라 뺐다' END AS note\nFROM b",
+  "sources": [
+    "posts.post_id",
+    "posts.account_id",
+    "posts.posted_date",
+    "posts.boosted",
+    "posts.views",
+    "posts.saves",
+    "posts.shares",
+    "posts.recorded_date",
+    "posts.recorded_date"
+  ],
+  "rejected": [
+    {
+      "name": "분자에 좋아요 · 댓글도 넣기",
+      "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT post_id, account_id, posted_date, recorded_date, boosted, views, reach, likes, comments, saves, shares,\n             ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (SELECT *, recorded_date - posted_date AS age_days, posted_date + 30 > (SELECT d FROM last) AS young\n      FROM p WHERE rn = 1 AND account_id IN ('A_IG', 'B_IG') AND posted_date BETWEEN DATE '{month_start}' AND DATE '{month_end}' AND boosted = 'N')\nSELECT CAST(SUM(likes + comments + saves + shares) FILTER (WHERE age_days = 30) AS DOUBLE) AS numerator,\n       CAST(SUM(views) FILTER (WHERE age_days = 30) AS DOUBLE) AS denominator,\n       COUNT(*) FILTER (WHERE age_days = 30) AS n,\n       CASE WHEN COUNT(*) FILTER (WHERE age_days = 30) >= COUNT(*) FILTER (WHERE age_days <> 30) THEN NULL\n            WHEN COUNT(*) FILTER (WHERE young) > 0 THEN '덜 자람 — 게시 후 30일이 안 된 글이 대부분이다'\n            ELSE '게시 후 ' || CAST(MIN(age_days) AS VARCHAR) || '일째에 받은 숫자라 뺐다' END AS note\nFROM b",
+      "reason": "가볍게 누르는 좋아요와 댓글까지 들어가면 인터랙션율과 같은 값이 되어, 깊은 반응만 보려는 목적이 사라진다"
+    },
+    {
+      "name": "게시물마다 율을 낸 뒤 평균 내기",
+      "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT post_id, account_id, posted_date, recorded_date, boosted, views, reach, likes, comments, saves, shares,\n             ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (SELECT *, recorded_date - posted_date AS age_days, posted_date + 30 > (SELECT d FROM last) AS young\n      FROM p WHERE rn = 1 AND account_id IN ('A_IG', 'B_IG') AND posted_date BETWEEN DATE '{month_start}' AND DATE '{month_end}' AND boosted = 'N')\nSELECT SUM((saves + shares) * 1.0 / views) FILTER (WHERE age_days = 30) AS numerator,\n       CAST(COUNT(*) FILTER (WHERE age_days = 30) AS DOUBLE) AS denominator,\n       COUNT(*) FILTER (WHERE age_days = 30) AS n,\n       CASE WHEN COUNT(*) FILTER (WHERE age_days = 30) >= COUNT(*) FILTER (WHERE age_days <> 30) THEN NULL\n            WHEN COUNT(*) FILTER (WHERE young) > 0 THEN '덜 자람 — 게시 후 30일이 안 된 글이 대부분이다'\n            ELSE '게시 후 ' || CAST(MIN(age_days) AS VARCHAR) || '일째에 받은 숫자라 뺐다' END AS note\nFROM b",
+      "reason": "조회가 아주 적은 게시물도 조회가 아주 많은 게시물과 같은 무게로 평균에 들어가서, 그달 전체 조회 대비 반응이라는 뜻과 멀어진다"
+    },
+    {
+      "name": "조회 1,000 미만 게시물 빼기",
+      "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT post_id, account_id, posted_date, recorded_date, boosted, views, reach, likes, comments, saves, shares,\n             ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (SELECT *, recorded_date - posted_date AS age_days, posted_date + 30 > (SELECT d FROM last) AS young\n      FROM p WHERE rn = 1 AND account_id IN ('A_IG', 'B_IG') AND posted_date BETWEEN DATE '{month_start}' AND DATE '{month_end}' AND boosted = 'N' AND views >= 1000)\nSELECT CAST(SUM(saves + shares) FILTER (WHERE age_days = 30) AS DOUBLE) AS numerator,\n       CAST(SUM(views) FILTER (WHERE age_days = 30) AS DOUBLE) AS denominator,\n       COUNT(*) FILTER (WHERE age_days = 30) AS n,\n       CASE WHEN COUNT(*) FILTER (WHERE age_days = 30) >= COUNT(*) FILTER (WHERE age_days <> 30) THEN NULL\n            WHEN COUNT(*) FILTER (WHERE young) > 0 THEN '덜 자람 — 게시 후 30일이 안 된 글이 대부분이다'\n            ELSE '게시 후 ' || CAST(MIN(age_days) AS VARCHAR) || '일째에 받은 숫자라 뺐다' END AS note\nFROM b",
+      "reason": "본 횟수가 적은 게시물이라는 이유만으로 빼면, 그달에 올린 게시물 가운데 일부만 재는 값이 된다"
+    },
+    {
+      "name": "게시 후 30일이 안 된 숫자도 넣기 (옛 방식)",
+      "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT post_id, account_id, posted_date, recorded_date, boosted, views, reach, likes, comments, saves, shares,\n             ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (SELECT *, recorded_date - posted_date AS age_days, posted_date + 30 > (SELECT d FROM last) AS young\n      FROM p WHERE rn = 1 AND account_id IN ('A_IG', 'B_IG') AND posted_date BETWEEN DATE '{month_start}' AND DATE '{month_end}' AND boosted = 'N')\nSELECT CAST(SUM(saves + shares) AS DOUBLE) AS numerator,\n       CAST(SUM(views) AS DOUBLE) AS denominator,\n       COUNT(*) AS n,\n       NULL AS note\nFROM b",
+      "reason": "2024-01~06은 게시 후 7일째, 2025-12는 30일이 안 된 숫자라 다른 달과 같은 잣대가 아니다. 옛 방식의 2025-12 값(저장·공유율 0.98% · 인터랙션율 4.59%)은 덜 자란 숫자다"
+    }
+  ],
+  "unanswerable": "저장 · 공유가 팔로워나 방문으로 이어졌는지. TT의 저장·공유율(TT 저장이 일부 달에만 있다). 2025-12 값(«덜 자람»으로 뺐다). 2024-01~06 값(게시 후 7일째 숫자만 있다).",
+  "decision": "2026-11-30 사용자 결정: 새 공통 규칙(게시 후 30일째 숫자만)으로 고침. 옛 방식은 버린 정의로 남김",
+  "yoy": "pp"
+}

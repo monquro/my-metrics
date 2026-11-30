@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>숏폼 지표 사전 ERD</title>
+<style>
+  body { font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; max-width: 960px; margin: 32px auto; padding: 0 16px; color: #1f2430; background: #fff; line-height: 1.6; }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  .sub { color: #5b6270; margin-top: 0; }
+  .diagram { border: 1px solid #e2e5ea; border-radius: 10px; padding: 16px; overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+  th, td { border: 1px solid #e2e5ea; padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f4f6f9; }
+  code { background: #f4f6f9; padding: 1px 5px; border-radius: 4px; }
+  .note { color: #5b6270; font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>숏폼 지표 사전 ERD</h1>
+<p class="sub">합성 데이터 · 테이블 8개 · 2024-01 ~ 2025-12 · 키와 지표 계산에 쓰는 컬럼만 표시</p>
+
+<div class="diagram">
+<pre class="mermaid">
+erDiagram
+    accounts ||--o{ posts : "account_id"
+    accounts ||--o{ account_monthly : "account_id"
+    posts }o..o| account_monthly : "계정 + 월 (게시일에서 뽑음)"
+    accounts ||--o{ followers_daily : "account_id"
+    accounts ||--o{ audience_monthly : "account_id"
+    posts ||--o| content_attributes : "post_id"
+    posts ||--o{ ad_spend : "post_id"
+    campaigns ||--o{ content_attributes : "campaign_id"
+
+    accounts {
+        varchar account_id PK
+        varchar brand
+        varchar platform
+    }
+    posts {
+        varchar post_id PK
+        varchar account_id FK
+        date posted_date
+        varchar boosted
+        bigint views
+        bigint reach
+        bigint likes
+        bigint comments
+        bigint shares
+        bigint saves
+    }
+    account_monthly {
+        varchar account_id PK
+        varchar month PK
+        bigint followers_end
+        bigint posts_count
+        bigint views_total
+        bigint interactions_total
+    }
+    content_attributes {
+        varchar post_id PK
+        varchar hook_type
+        varchar has_person
+        varchar audio
+        bigint duration_sec
+        varchar cta
+        varchar campaign_id FK
+    }
+    campaigns {
+        varchar campaign_id PK
+        varchar brand
+        varchar campaign_type
+        date start_date
+        date end_date
+        bigint planned_budget
+    }
+    ad_spend {
+        varchar ad_id PK
+        varchar post_id FK
+        date start_date
+        double spend
+        varchar currency
+        bigint paid_impressions
+    }
+    followers_daily {
+        varchar account_id PK
+        date date PK
+        bigint followers
+    }
+    audience_monthly {
+        varchar account_id PK
+        varchar month PK
+        varchar dimension PK
+        varchar bucket PK
+        double share_pct
+    }
+</pre>
+</div>
+<p class="note">실선은 한 계정에 여러 행이 붙는다는 뜻(1 대 여러 개). 점선은 컬럼이 따로 없어서 게시일(<code>posted_date</code>)에서 월을 뽑아 이어 본 선이에요.</p>
+
+<h2>테이블마다 한 행은</h2>
+<table>
+  <tr><th>테이블</th><th>한 행 =</th><th>행 수</th></tr>
+  <tr><td><code>accounts</code></td><td>계정 1개 (A_IG · A_TT · B_IG · B_TT)</td><td>4</td></tr>
+  <tr><td><code>posts</code></td><td>게시물 1개. 숫자는 게시 후 30일째 누적. <code>post_id</code> 22개가 두 번씩 들어 있어 고유 게시물은 4,076개</td><td>4,098</td></tr>
+  <tr><td><code>account_monthly</code></td><td>계정 1개의 한 달. 분석 도구 화면 값 (B_TT 2025-06 행이 없음)</td><td>95</td></tr>
+  <tr><td><code>content_attributes</code></td><td>게시물 1개의 속성 태그</td><td>4,076</td></tr>
+  <tr><td><code>campaigns</code></td><td>캠페인 1건</td><td>22</td></tr>
+  <tr><td><code>ad_spend</code></td><td>광고 1건. 게시물 하나에 광고가 여러 건일 수 있음</td><td>622</td></tr>
+  <tr><td><code>followers_daily</code></td><td>계정 1개의 하루</td><td>2,910</td></tr>
+  <tr><td><code>audience_monthly</code></td><td>계정 · 달 · 구분 · 구간</td><td>912</td></tr>
+</table>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mermaid/10.9.1/mermaid.min.js"></script>
+<script>
+  mermaid.initialize({ startOnLoad: true, theme: "neutral" });
+</script>
+</body>
+</html>

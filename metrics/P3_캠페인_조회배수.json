@@ -1,0 +1,67 @@
+{
+  "id": "campaign_lift",
+  "name": "캠페인 게시물 조회 배수",
+  "purpose": "캠페인 태그가 붙은 게시물이 같은 계정 · 같은 달의 평소 게시물보다 몇 배 조회됐는지 캠페인마다 잰다",
+  "kind": "base",
+  "shape": "series",
+  "unit": "배",
+  "scale": 1,
+  "decimals": 2,
+  "elements": {
+    "numerator": "캠페인 태그 게시물의 조회 배수 중앙값. 조회 배수 = 조회 ÷ 같은 계정 · 같은 형식 게시물의 조회 중앙값 — 기준 중앙값은 게시 후 30일째 숫자가 있는 글 전체(2024-07~2025-11)에서 상시 이벤트 글을 뺀 뒤 낸다. 릴스 · 사진처럼 형식마다 조회 규모가 달라 맞추는 용도",
+    "denominator": "같은 계정 · 캠페인 게시물이 있는 같은 달의 태그 없는 게시물(평소)의 조회 배수 중앙값",
+    "period": "캠페인 × 계정마다 한 줄 (IG와 TT는 더하지 않는다). 캠페인 시작 달에 표시하고, 대시보드는 기준월을 포함한 최근 12개월에 시작한 캠페인을 보여 준다",
+    "filter": "콘텐츠팀이 캠페인 번호(campaign_id)를 붙인 게시물만 캠페인으로 친다 (날짜로 고르지 않는다)",
+    "exclusion": "같은 post_id가 두 번 있으면 한 번만 센다. 광고 게시물(boosted = Y)은 뺀다 — 광고 글 조회에는 유료 노출이 섞여 있다(30일째 광고 글 341개: 광고 노출 합이 조회 합의 82%). 게시 후 30일째 숫자가 아닌 글은 뺀다 — 2024-01~06은 게시 후 7일째에 받은 숫자이고, 2025-12는 아직 30일이 안 됐다. 그런 글이 그 칸의 절반을 넘으면 값을 내지 않고 이유를 적는다. «썸머 세일»(C25B04)은 «여름 세일»(C25B03)과 날짜가 겹치는 같은 캠페인이라 하나로 합친다. 끝나는 날이 없는 상시 이벤트의 게시물(121개)은 기간 비교가 안 돼서 캠페인 쪽에서도 평소 쪽에서도 뺀다(광고 글 · 30일 미만 글을 빼고 나면 이 규칙으로만 빠지는 것은 90개). 캠페인 글의 절반 넘게가 게시 후 30일이 안 됐거나 7일째 숫자면 그 줄은 값을 내지 않고 이유를 적는다(예: 2025-12-21까지 이어진 연말 감사제)",
+    "min_sample": {
+      "value": 5,
+      "applies_to": [
+        "n",
+        "n2"
+      ],
+      "action": "fade",
+      "label": "게시물",
+      "reason": "캠페인 게시물이나 평소 게시물이 5개보다 적으면 한두 개가 배수를 크게 흔들어 흐리게 보여 준다"
+    }
+  },
+  "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb0 AS (\n  SELECT post_id, p.account_id, p.format, p.views, strftime(p.posted_date, '%Y-%m') AS month,\n         p.recorded_date - p.posted_date AS age_days,\n         p.posted_date + 30 > (SELECT d FROM last) AS young,\n         CASE WHEN a.campaign_id = 'C25B04' THEN 'C25B03' ELSE a.campaign_id END AS cid\n  FROM p JOIN content_attributes a USING (post_id)\n  WHERE p.rn = 1 AND p.boosted = 'N'\n    AND (a.campaign_id IS NULL OR a.campaign_id NOT IN (SELECT campaign_id FROM campaigns WHERE end_date IS NULL))\n),\nb AS (SELECT * FROM b0 WHERE age_days = 30),\nr AS (SELECT *, views / MEDIAN(views) OVER (PARTITION BY account_id, format) AS rel FROM b),\ncnt AS (\n  SELECT cid, account_id, COUNT(*) FILTER (WHERE age_days = 30) AS n_ok, COUNT(*) FILTER (WHERE age_days <> 30) AS n_out,\n         COUNT(*) FILTER (WHERE young) AS n_young, MIN(age_days) AS min_age\n  FROM b0 WHERE cid IS NOT NULL GROUP BY ALL\n),\ncp AS (SELECT cid, account_id, MEDIAN(rel) AS rel_c FROM r WHERE cid IS NOT NULL GROUP BY ALL),\ncm AS (SELECT DISTINCT cid, account_id, month FROM r WHERE cid IS NOT NULL),\nus AS (\n  SELECT cm.cid, cm.account_id, MEDIAN(r.rel) AS rel_u, COUNT(*) AS n2\n  FROM cm JOIN r ON r.account_id = cm.account_id AND r.month = cm.month AND r.cid IS NULL\n  GROUP BY ALL\n)\nSELECT strftime(c.start_date, '%Y-%m') AS month, c.campaign_name || ' · ' || cnt.account_id AS grp,\n       cp.rel_c AS numerator, us.rel_u AS denominator, cnt.n_ok AS n, us.n2 AS n2,\n       CASE WHEN cnt.n_out > cnt.n_ok THEN\n              CASE WHEN cnt.n_young > 0 THEN '덜 자람 — 캠페인 글 ' || CAST(cnt.n_ok + cnt.n_out AS VARCHAR) || '개 중 ' || CAST(cnt.n_young AS VARCHAR) || '개가 아직 게시 후 30일이 안 됐다'\n                   ELSE '게시 후 ' || CAST(cnt.min_age AS VARCHAR) || '일째에 받은 숫자라 뺐다' END\n            WHEN us.rel_u IS NULL THEN '같은 달 평소 게시물이 없다' END AS note\nFROM cnt JOIN campaigns c ON c.campaign_id = cnt.cid\nLEFT JOIN cp ON cp.cid = cnt.cid AND cp.account_id = cnt.account_id\nLEFT JOIN us ON us.cid = cnt.cid AND us.account_id = cnt.account_id\nORDER BY 1, 2",
+  "counts": [
+    {
+      "label": "상시 이벤트 게시물 제외 (24개월 전체 태그 글 수)",
+      "sql": "SELECT COUNT(DISTINCT a.post_id) AS n FROM content_attributes a JOIN campaigns c ON c.campaign_id = a.campaign_id WHERE c.end_date IS NULL"
+    }
+  ],
+  "sources": [
+    "posts.post_id",
+    "posts.account_id",
+    "posts.format",
+    "posts.posted_date",
+    "posts.recorded_date",
+    "posts.boosted",
+    "posts.views",
+    "content_attributes.campaign_id",
+    "campaigns.campaign_id",
+    "campaigns.campaign_name",
+    "campaigns.start_date",
+    "campaigns.end_date"
+  ],
+  "rejected": [
+    {
+      "name": "날짜 기준 (캠페인 기간에 올린 글 전부)",
+      "sql": "WITH p AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nc AS (SELECT campaign_id, brand, campaign_name, start_date, end_date FROM campaigns WHERE end_date IS NOT NULL AND campaign_id <> 'C25B04'),\nb AS (\n  SELECT post_id, p.account_id, ac.brand, p.format, p.views, p.posted_date, strftime(p.posted_date, '%Y-%m') AS month\n  FROM p JOIN accounts ac USING (account_id)\n  WHERE p.rn = 1 AND p.boosted = 'N' AND p.recorded_date - p.posted_date = 30\n),\nr0 AS (SELECT *, views / MEDIAN(views) OVER (PARTITION BY account_id, format) AS rel FROM b),\nr AS (SELECT r0.*, c.campaign_id AS cid FROM r0 LEFT JOIN c ON c.brand = r0.brand AND r0.posted_date BETWEEN c.start_date AND c.end_date),\ncp AS (SELECT cid, account_id, MEDIAN(rel) AS rel_c, COUNT(*) AS n FROM r WHERE cid IS NOT NULL GROUP BY ALL),\ncm AS (SELECT DISTINCT cid, account_id, month FROM r WHERE cid IS NOT NULL),\nus AS (\n  SELECT cm.cid, cm.account_id, MEDIAN(r.rel) AS rel_u\n  FROM cm JOIN r ON r.account_id = cm.account_id AND r.month = cm.month AND r.cid IS NULL\n  GROUP BY ALL\n)\nSELECT strftime(c.start_date, '%Y-%m') AS month, c.campaign_name || ' · ' || cp.account_id AS grp,\n       cp.rel_c AS numerator, us.rel_u AS denominator\nFROM cp JOIN campaigns c ON c.campaign_id = cp.cid\nLEFT JOIN us ON us.cid = cp.cid AND us.account_id = cp.account_id\nORDER BY 1, 2",
+      "reason": "캠페인과 상관없는 글까지 캠페인으로 쳐서, 캠페인 32줄의 가운데 값이 0.93배(0.43~1.92배)로 내려간다(태그 기준은 1.36배)"
+    },
+    {
+      "name": "중앙값 대신 평균",
+      "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb0 AS (\n  SELECT post_id, p.account_id, p.format, p.views, strftime(p.posted_date, '%Y-%m') AS month,\n         p.recorded_date - p.posted_date AS age_days,\n         p.posted_date + 30 > (SELECT d FROM last) AS young,\n         CASE WHEN a.campaign_id = 'C25B04' THEN 'C25B03' ELSE a.campaign_id END AS cid\n  FROM p JOIN content_attributes a USING (post_id)\n  WHERE p.rn = 1 AND p.boosted = 'N'\n    AND (a.campaign_id IS NULL OR a.campaign_id NOT IN (SELECT campaign_id FROM campaigns WHERE end_date IS NULL))\n),\nb AS (SELECT * FROM b0 WHERE age_days = 30),\nr AS (SELECT *, views / MEDIAN(views) OVER (PARTITION BY account_id, format) AS rel FROM b),\ncnt AS (\n  SELECT cid, account_id, COUNT(*) FILTER (WHERE age_days = 30) AS n_ok, COUNT(*) FILTER (WHERE age_days <> 30) AS n_out,\n         COUNT(*) FILTER (WHERE young) AS n_young, MIN(age_days) AS min_age\n  FROM b0 WHERE cid IS NOT NULL GROUP BY ALL\n),\ncp AS (SELECT cid, account_id, AVG(rel) AS rel_c FROM r WHERE cid IS NOT NULL GROUP BY ALL),\ncm AS (SELECT DISTINCT cid, account_id, month FROM r WHERE cid IS NOT NULL),\nus AS (\n  SELECT cm.cid, cm.account_id, AVG(r.rel) AS rel_u, COUNT(*) AS n2\n  FROM cm JOIN r ON r.account_id = cm.account_id AND r.month = cm.month AND r.cid IS NULL\n  GROUP BY ALL\n)\nSELECT strftime(c.start_date, '%Y-%m') AS month, c.campaign_name || ' · ' || cnt.account_id AS grp,\n       cp.rel_c AS numerator, us.rel_u AS denominator, cnt.n_ok AS n, us.n2 AS n2,\n       CASE WHEN cnt.n_out > cnt.n_ok THEN\n              CASE WHEN cnt.n_young > 0 THEN '덜 자람 — 캠페인 글 ' || CAST(cnt.n_ok + cnt.n_out AS VARCHAR) || '개 중 ' || CAST(cnt.n_young AS VARCHAR) || '개가 아직 게시 후 30일이 안 됐다'\n                   ELSE '게시 후 ' || CAST(cnt.min_age AS VARCHAR) || '일째에 받은 숫자라 뺐다' END\n            WHEN us.rel_u IS NULL THEN '같은 달 평소 게시물이 없다' END AS note\nFROM cnt JOIN campaigns c ON c.campaign_id = cnt.cid\nLEFT JOIN cp ON cp.cid = cnt.cid AND cp.account_id = cnt.account_id\nLEFT JOIN us ON us.cid = cnt.cid AND us.account_id = cnt.account_id\nORDER BY 1, 2",
+      "reason": "크게 터진 글 하나가 캠페인 전체의 배수를 끌어올린다"
+    },
+    {
+      "name": "썸머 세일을 따로 두기",
+      "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb0 AS (\n  SELECT post_id, p.account_id, p.format, p.views, strftime(p.posted_date, '%Y-%m') AS month,\n         p.recorded_date - p.posted_date AS age_days,\n         p.posted_date + 30 > (SELECT d FROM last) AS young,\n         a.campaign_id AS cid\n  FROM p JOIN content_attributes a USING (post_id)\n  WHERE p.rn = 1 AND p.boosted = 'N'\n    AND (a.campaign_id IS NULL OR a.campaign_id NOT IN (SELECT campaign_id FROM campaigns WHERE end_date IS NULL))\n),\nb AS (SELECT * FROM b0 WHERE age_days = 30),\nr AS (SELECT *, views / MEDIAN(views) OVER (PARTITION BY account_id, format) AS rel FROM b),\ncnt AS (\n  SELECT cid, account_id, COUNT(*) FILTER (WHERE age_days = 30) AS n_ok, COUNT(*) FILTER (WHERE age_days <> 30) AS n_out,\n         COUNT(*) FILTER (WHERE young) AS n_young, MIN(age_days) AS min_age\n  FROM b0 WHERE cid IS NOT NULL GROUP BY ALL\n),\ncp AS (SELECT cid, account_id, MEDIAN(rel) AS rel_c FROM r WHERE cid IS NOT NULL GROUP BY ALL),\ncm AS (SELECT DISTINCT cid, account_id, month FROM r WHERE cid IS NOT NULL),\nus AS (\n  SELECT cm.cid, cm.account_id, MEDIAN(r.rel) AS rel_u, COUNT(*) AS n2\n  FROM cm JOIN r ON r.account_id = cm.account_id AND r.month = cm.month AND r.cid IS NULL\n  GROUP BY ALL\n)\nSELECT strftime(c.start_date, '%Y-%m') AS month, c.campaign_name || ' · ' || cnt.account_id AS grp,\n       cp.rel_c AS numerator, us.rel_u AS denominator, cnt.n_ok AS n, us.n2 AS n2,\n       CASE WHEN cnt.n_out > cnt.n_ok THEN\n              CASE WHEN cnt.n_young > 0 THEN '덜 자람 — 캠페인 글 ' || CAST(cnt.n_ok + cnt.n_out AS VARCHAR) || '개 중 ' || CAST(cnt.n_young AS VARCHAR) || '개가 아직 게시 후 30일이 안 됐다'\n                   ELSE '게시 후 ' || CAST(cnt.min_age AS VARCHAR) || '일째에 받은 숫자라 뺐다' END\n            WHEN us.rel_u IS NULL THEN '같은 달 평소 게시물이 없다' END AS note\nFROM cnt JOIN campaigns c ON c.campaign_id = cnt.cid\nLEFT JOIN cp ON cp.cid = cnt.cid AND cp.account_id = cnt.account_id\nLEFT JOIN us ON us.cid = cnt.cid AND us.account_id = cnt.account_id\nORDER BY 1, 2",
+      "reason": "같은 캠페인이 두 줄로 쪼개져 각각 게시물이 반쯤으로 줄고, 예산을 더하면 두 번 들어간다"
+    }
+  ],
+  "unanswerable": "캠페인이 조회를 늘렸는지(인과). 캠페인 기간에 좋은 소재를 몰아 올렸을 수 있다. 상시 이벤트의 효과.",
+  "decision": "2026-11-30 사용자 결정: 태그 기준, 형식까지 맞춘 중앙값. 상시 이벤트 121개는 양쪽에서 빼고 패널 아래에 표시. 검토 반영(2026-11-30): 한 줄 = 캠페인 × 계정으로 문구를 맞춤, 덜 자란 캠페인은 값을 내지 않음"
+}

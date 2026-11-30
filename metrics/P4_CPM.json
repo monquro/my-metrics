@@ -1,0 +1,48 @@
+{
+  "id": "ad_cpm",
+  "name": "CPM (계정별)",
+  "purpose": "계정마다 그달 광고 노출 1,000회에 광고비를 얼마 썼는지 잰다",
+  "kind": "base",
+  "shape": "series",
+  "unit": "원",
+  "scale": 1000,
+  "decimals": 0,
+  "elements": {
+    "numerator": "그달 시작한 광고의 광고비 합(원). 분자 그대로가 패널의 «광고비»",
+    "denominator": "같은 광고들의 광고 노출(paid_impressions) 합. 값 = 분자 ÷ 분모 × 1,000",
+    "period": "월 단위. 기준은 광고 시작일(start_date)",
+    "filter": "계정마다 따로. 광고 표(한 행 = 광고 1건)를 게시물 표의 계정과 잇는다",
+    "exclusion": "게시물 표에서 같은 post_id는 한 번만 써서 광고가 두 번 붙지 않게 한다. 통화가 USD인 광고(B_TT 2024-09~2025-02, 42건)는 1달러 = 1,380원으로 바꾼다 — 환율은 가정값이다. 광고 노출은 게시물 조회와 섞지 않는다",
+    "min_sample": {
+      "value": 10000,
+      "applies_to": "denominator",
+      "label": "광고 노출",
+      "reason": "노출이 1만 회보다 적은 달은 광고 한 건의 단가가 CPM을 정한다"
+    }
+  },
+  "sql": "WITH pa AS (SELECT DISTINCT post_id, account_id FROM posts),\nad AS (\n  SELECT a.*, pa.account_id, CASE WHEN a.currency = 'USD' THEN a.spend * 1380 ELSE a.spend END AS krw\n  FROM ad_spend a JOIN pa USING (post_id)\n)\nSELECT strftime(start_date, '%Y-%m') AS month, account_id AS grp,\n       CAST(SUM(krw) AS DOUBLE) AS numerator, CAST(SUM(paid_impressions) AS DOUBLE) AS denominator, COUNT(*) AS n\nFROM ad\nGROUP BY ALL\nORDER BY 1, 2",
+  "sources": [
+    "ad_spend.post_id",
+    "ad_spend.start_date",
+    "ad_spend.spend",
+    "ad_spend.currency",
+    "ad_spend.paid_impressions",
+    "posts.post_id",
+    "posts.account_id"
+  ],
+  "rejected": [
+    {
+      "name": "달러를 원으로 바꾸지 않고 더하기",
+      "sql": "WITH pa AS (SELECT DISTINCT post_id, account_id FROM posts),\nad AS (\n  SELECT a.*, pa.account_id, a.spend AS krw\n  FROM ad_spend a JOIN pa USING (post_id)\n)\nSELECT strftime(start_date, '%Y-%m') AS month, account_id AS grp,\n       CAST(SUM(krw) AS DOUBLE) AS numerator, CAST(SUM(paid_impressions) AS DOUBLE) AS denominator, COUNT(*) AS n\nFROM ad\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "B_TT 2024-09~2025-02 광고비가 달러 숫자 그대로 더해져 CPM이 거의 0원으로 나온다"
+    },
+    {
+      "name": "광고마다 CPM을 낸 뒤 평균",
+      "sql": "WITH pa AS (SELECT DISTINCT post_id, account_id FROM posts),\nad AS (\n  SELECT a.*, pa.account_id, CASE WHEN a.currency = 'USD' THEN a.spend * 1380 ELSE a.spend END AS krw\n  FROM ad_spend a JOIN pa USING (post_id)\n)\nSELECT strftime(start_date, '%Y-%m') AS month, account_id AS grp,\n       AVG(krw / paid_impressions) AS numerator\nFROM ad\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "노출이 아주 적은 광고도 큰 광고와 같은 무게로 들어간다"
+    }
+  ],
+  "caveat": "USD 광고비는 1달러 = 1,380원으로 바꾼 값 (환율은 가정)",
+  "unanswerable": "광고비가 오가닉 조회 · 팔로워를 늘렸는지. 실제 환율로 바꾼 광고비.",
+  "decision": null
+}

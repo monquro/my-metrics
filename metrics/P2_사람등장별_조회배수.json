@@ -1,0 +1,50 @@
+{
+  "id": "views_index_by_person",
+  "name": "사람 등장별 조회 배수",
+  "purpose": "사람이 나오는 게시물과 안 나오는 게시물이 각각 평소보다 몇 배 조회됐는지 잰다",
+  "kind": "base",
+  "shape": "series",
+  "unit": "배",
+  "scale": 1,
+  "decimals": 2,
+  "elements": {
+    "numerator": "사람 등장 여부가 같은 게시물마다 «조회 ÷ 같은 계정 · 같은 형식 게시물의 같은 12개월 조회 중앙값»을 내고, 그 배수들의 중앙값을 낸다. 1.0이 평소",
+    "denominator": "없음 (배수의 중앙값 자체가 값)",
+    "period": "기준월을 포함한 최근 12개월에 올린 게시물",
+    "filter": "콘텐츠 속성 태그가 있는 게시물. 계정 · 형식마다 조회 규모가 달라 배수로 맞춘 뒤 모은다",
+    "exclusion": "같은 post_id가 두 번 있으면 한 번만 센다. 광고 게시물(boosted = Y)은 뺀다 — 광고 글 조회에는 유료 노출이 섞여 있다(30일째 광고 글 341개: 광고 노출 합이 조회 합의 82%). 게시 후 30일째 숫자가 아닌 글은 뺀다 — 2024-01~06은 게시 후 7일째에 받은 숫자이고, 2025-12는 아직 30일이 안 됐다. 그런 글이 그 칸의 절반을 넘으면 값을 내지 않고 이유를 적는다",
+    "min_sample": {
+      "value": 30,
+      "applies_to": "n",
+      "action": "fade",
+      "label": "게시물",
+      "reason": "게시물이 30개보다 적은 칸은 우연히 높거나 낮게 나올 수 있어 흐리게 보여 준다"
+    }
+  },
+  "sql": "WITH p AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (\n  SELECT post_id, p.account_id, p.format, p.views, strftime(p.posted_date, '%Y-%m') AS month,\n         CASE a.has_person WHEN 'Y' THEN '사람 나옴' ELSE '사람 안 나옴' END AS grp\n  FROM p JOIN content_attributes a USING (post_id)\n  WHERE p.rn = 1 AND p.boosted = 'N' AND p.recorded_date - p.posted_date = 30\n),\nm AS (SELECT DISTINCT strftime(posted_date, '%Y-%m') AS month FROM posts),\nw AS (\n  SELECT m.month AS wm, b.*\n  FROM m JOIN b ON b.month BETWEEN strftime(CAST(m.month || '-01' AS DATE) - INTERVAL 11 MONTH, '%Y-%m') AND m.month\n),\nr AS (SELECT *, views / MEDIAN(views) OVER (PARTITION BY wm, account_id, format) AS rel FROM w)\nSELECT wm AS month, grp, MEDIAN(rel) AS numerator, COUNT(*) AS n\nFROM r\nGROUP BY ALL\nORDER BY 1, 2",
+  "sources": [
+    "posts.post_id",
+    "posts.account_id",
+    "posts.format",
+    "posts.posted_date",
+    "posts.recorded_date",
+    "posts.boosted",
+    "posts.views",
+    "content_attributes.post_id",
+    "content_attributes.has_person"
+  ],
+  "rejected": [
+    {
+      "name": "계정 · 형식을 맞추지 않고 12개월 전체 중앙값 대비",
+      "sql": "WITH p AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (\n  SELECT post_id, p.account_id, p.format, p.views, strftime(p.posted_date, '%Y-%m') AS month,\n         CASE a.has_person WHEN 'Y' THEN '사람 나옴' ELSE '사람 안 나옴' END AS grp\n  FROM p JOIN content_attributes a USING (post_id)\n  WHERE p.rn = 1 AND p.boosted = 'N' AND p.recorded_date - p.posted_date = 30\n),\nm AS (SELECT DISTINCT strftime(posted_date, '%Y-%m') AS month FROM posts),\nw AS (\n  SELECT m.month AS wm, b.*\n  FROM m JOIN b ON b.month BETWEEN strftime(CAST(m.month || '-01' AS DATE) - INTERVAL 11 MONTH, '%Y-%m') AND m.month\n),\nr AS (SELECT *, views / MEDIAN(views) OVER (PARTITION BY wm) AS rel FROM w)\nSELECT wm AS month, grp, MEDIAN(rel) AS numerator, COUNT(*) AS n\nFROM r\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "계정 · 형식마다 조회 규모가 달라, 큰 계정의 습관이 결과를 정한다"
+    },
+    {
+      "name": "중앙값 대신 평균",
+      "sql": "WITH p AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (\n  SELECT post_id, p.account_id, p.format, p.views, strftime(p.posted_date, '%Y-%m') AS month,\n         CASE a.has_person WHEN 'Y' THEN '사람 나옴' ELSE '사람 안 나옴' END AS grp\n  FROM p JOIN content_attributes a USING (post_id)\n  WHERE p.rn = 1 AND p.boosted = 'N' AND p.recorded_date - p.posted_date = 30\n),\nm AS (SELECT DISTINCT strftime(posted_date, '%Y-%m') AS month FROM posts),\nw AS (\n  SELECT m.month AS wm, b.*\n  FROM m JOIN b ON b.month BETWEEN strftime(CAST(m.month || '-01' AS DATE) - INTERVAL 11 MONTH, '%Y-%m') AND m.month\n),\nr AS (SELECT *, views / MEDIAN(views) OVER (PARTITION BY wm, account_id, format) AS rel FROM w)\nSELECT wm AS month, grp, AVG(rel) AS numerator, COUNT(*) AS n\nFROM r\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "몇 개 크게 터진 글이 평균을 끌어올려, 보통 글의 모습과 멀어진다"
+    }
+  ],
+  "unanswerable": "사람이 나와서 조회가 늘었는지(인과). 댓글 같은 다른 반응은 이 지표가 보지 않는다.",
+  "decision": null
+}

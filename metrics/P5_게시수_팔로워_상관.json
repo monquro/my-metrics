@@ -1,0 +1,42 @@
+{
+  "id": "posts_follower_corr",
+  "name": "게시 수와 팔로워 순증가의 상관계수",
+  "purpose": "계정마다 많이 올린 달에 팔로워도 많이 늘었는지, 두 숫자가 같이 움직이는 정도(−1~1)를 잰다",
+  "kind": "base",
+  "shape": "series",
+  "unit": "",
+  "scale": 1,
+  "decimals": 2,
+  "elements": {
+    "numerator": "계정마다 달별 (게시물 수, 팔로워 순증가) 쌍의 피어슨 상관계수",
+    "denominator": "없음",
+    "period": "2024-02부터 기준월까지 쌓인 달 전부",
+    "filter": "계정마다 따로. 게시물 수는 posts_count_by_account, 순증가는 follower_net_gain과 같은 규칙",
+    "exclusion": "하루에 300명 넘게 줄어든 날이 있는 달(A_IG 2024-11)은 상관계수에서 뺀다 — 게시와 상관없는 한 번의 감소가 상관계수를 정해 버린다. 원인은 데이터에 없다",
+    "min_sample": {
+      "value": 12,
+      "applies_to": "n",
+      "label": "쌓인 달 수",
+      "reason": "점이 12개(1년)보다 적으면 상관계수가 우연히 크게 나올 수 있다"
+    }
+  },
+  "sql": "WITH d AS (\n  SELECT account_id, \"date\", followers, strftime(\"date\", '%Y-%m') AS month,\n         followers - LAG(followers) OVER (PARTITION BY account_id ORDER BY \"date\") AS dd,\n         \"date\" - LAG(\"date\") OVER (PARTITION BY account_id ORDER BY \"date\") AS gap\n  FROM followers_daily\n),\nme AS (\n  SELECT account_id, month, ARG_MAX(followers, \"date\") AS f_end, MIN(dd) FILTER (WHERE gap = 1) AS worst_day\n  FROM d GROUP BY ALL\n),\ng AS (SELECT *, f_end - LAG(f_end) OVER (PARTITION BY account_id ORDER BY month) AS gain FROM me),\npc AS (SELECT strftime(posted_date, '%Y-%m') AS month, account_id, COUNT(DISTINCT post_id) AS x FROM posts GROUP BY ALL),\nj AS (\n  SELECT g.month, g.account_id, pc.x, g.gain AS y, COALESCE(g.worst_day, 0) >= -300 AS keep\n  FROM g JOIN pc ON pc.month = g.month AND pc.account_id = g.account_id\n  WHERE g.gain IS NOT NULL\n),\nm AS (SELECT DISTINCT month FROM j)\nSELECT m.month, j.account_id AS grp, CORR(j.x, j.y) FILTER (WHERE j.keep) AS numerator, COUNT(*) FILTER (WHERE j.keep) AS n\nFROM m JOIN j ON j.month <= m.month\nGROUP BY ALL\nORDER BY 1, 2",
+  "sources": [
+    "posts.post_id",
+    "posts.account_id",
+    "posts.posted_date",
+    "followers_daily.account_id",
+    "followers_daily.date",
+    "followers_daily.followers"
+  ],
+  "rejected": [
+    {
+      "name": "급감한 달도 넣기",
+      "sql": "WITH d AS (\n  SELECT account_id, \"date\", followers, strftime(\"date\", '%Y-%m') AS month,\n         followers - LAG(followers) OVER (PARTITION BY account_id ORDER BY \"date\") AS dd,\n         \"date\" - LAG(\"date\") OVER (PARTITION BY account_id ORDER BY \"date\") AS gap\n  FROM followers_daily\n),\nme AS (\n  SELECT account_id, month, ARG_MAX(followers, \"date\") AS f_end, MIN(dd) FILTER (WHERE gap = 1) AS worst_day\n  FROM d GROUP BY ALL\n),\ng AS (SELECT *, f_end - LAG(f_end) OVER (PARTITION BY account_id ORDER BY month) AS gain FROM me),\npc AS (SELECT strftime(posted_date, '%Y-%m') AS month, account_id, COUNT(DISTINCT post_id) AS x FROM posts GROUP BY ALL),\nj AS (\n  SELECT g.month, g.account_id, pc.x, g.gain AS y\n  FROM g JOIN pc ON pc.month = g.month AND pc.account_id = g.account_id\n  WHERE g.gain IS NOT NULL\n),\nm AS (SELECT DISTINCT month FROM j)\nSELECT m.month, j.account_id AS grp, CORR(j.x, j.y) AS numerator\nFROM m JOIN j ON j.month <= m.month\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "A_IG 2024-11 한 달이 상관계수를 −0.22(2025-11 기준, 뺄 때는 0.11)로 끌어내려 «많이 올리면 팔로워가 줄었다»처럼 읽힌다"
+    }
+  ],
+  "must_not_say": "게시를 늘리면 팔로워가 는다 / 안 는다 (상관은 원인이 아니다. 캠페인 달처럼 둘 다 움직이는 다른 이유가 있을 수 있다)",
+  "unanswerable": "게시 수가 팔로워 증가의 원인인지. 게시 뒤 몇 달 늦게 나타나는 효과.",
+  "decision": "2026-11-30 사용자 결정: A_IG 2024-11만 상관계수에서 빼고 점은 회색으로 남긴다"
+}

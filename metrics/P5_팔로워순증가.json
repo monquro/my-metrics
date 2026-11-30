@@ -1,0 +1,41 @@
+{
+  "id": "follower_net_gain",
+  "name": "팔로워 순증가 (계정별)",
+  "purpose": "계정마다 그달 팔로워가 순수하게 몇 명 늘었는지 잰다",
+  "kind": "base",
+  "shape": "series",
+  "unit": "명",
+  "scale": 1,
+  "decimals": 0,
+  "elements": {
+    "numerator": "그달 마지막 날 팔로워 − 전달 마지막 날 팔로워 (followers_daily)",
+    "denominator": "없음",
+    "period": "월 단위. 2024-01은 전달 값이 없어 비운다",
+    "filter": "계정마다 따로",
+    "exclusion": "수집이 빠진 날(A_TT 2024-10-07~20, 14일)은 월말끼리 빼는 방식이라 영향이 없다. 하루에 300명 넘게 줄어든 날이 있는 달은 값은 그대로 두고 따로 표시한다 — A_IG 2024-11-15 하루 −1,145명, 다시 회복하지 않았다. 원인은 데이터에 없다",
+    "min_sample": {
+      "value": null,
+      "reason": "날마다 모은 값을 월말끼리 빼는 값이라 표본 개념이 없다"
+    }
+  },
+  "sql": "WITH d AS (\n  SELECT account_id, \"date\", followers, strftime(\"date\", '%Y-%m') AS month,\n         followers - LAG(followers) OVER (PARTITION BY account_id ORDER BY \"date\") AS dd,\n         \"date\" - LAG(\"date\") OVER (PARTITION BY account_id ORDER BY \"date\") AS gap\n  FROM followers_daily\n),\nme AS (\n  SELECT account_id, month, ARG_MAX(followers, \"date\") AS f_end, MIN(dd) FILTER (WHERE gap = 1) AS worst_day\n  FROM d GROUP BY ALL\n),\ng AS (SELECT *, f_end - LAG(f_end) OVER (PARTITION BY account_id ORDER BY month) AS gain FROM me)\nSELECT month, account_id AS grp, gain AS numerator,\n       CASE WHEN gain IS NULL THEN '전달 월말 값이 없다 (2024-01부터 모았다)' END AS note,\n       CASE WHEN worst_day < -300 THEN '하루에 ' || CAST(-worst_day AS VARCHAR) || '명 줄어든 날이 있다 — 원인은 데이터에 없다' END AS flag\nFROM g\nORDER BY 1, 2",
+  "sources": [
+    "followers_daily.account_id",
+    "followers_daily.date",
+    "followers_daily.followers"
+  ],
+  "rejected": [
+    {
+      "name": "월간 표(account_monthly)의 월말 팔로워로",
+      "sql": "SELECT \"month\", account_id AS grp,\n       followers_end - LAG(followers_end) OVER (PARTITION BY account_id ORDER BY \"month\") AS numerator\nFROM account_monthly\nORDER BY 1, 2",
+      "reason": "B_TT 2025-06 행이 없어, 2025-07 값이 두 달치 증가로 잘못 나온다"
+    },
+    {
+      "name": "하루 증감을 더하기 (빠진 날 무시)",
+      "sql": "WITH d AS (\n  SELECT account_id, \"date\", followers, strftime(\"date\", '%Y-%m') AS month,\n         followers - LAG(followers) OVER (PARTITION BY account_id ORDER BY \"date\") AS dd,\n         \"date\" - LAG(\"date\") OVER (PARTITION BY account_id ORDER BY \"date\") AS gap\n  FROM followers_daily\n),\nme AS (\n  SELECT account_id, month, ARG_MAX(followers, \"date\") AS f_end, MIN(dd) FILTER (WHERE gap = 1) AS worst_day\n  FROM d GROUP BY ALL\n),\ng AS (SELECT *, f_end - LAG(f_end) OVER (PARTITION BY account_id ORDER BY month) AS gain FROM me)\nSELECT month, account_id AS grp, SUM(dd) FILTER (WHERE gap = 1) AS numerator\nFROM d\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "수집이 빠진 A_TT 2024-10-07~20의 증가가 통째로 빠지고, 달이 바뀌는 날의 증가가 어느 달에 들어갈지 흔들린다"
+    }
+  ],
+  "unanswerable": "팔로워가 왜 늘거나 줄었는지. A_IG 2024-11-15 하루 감소의 원인.",
+  "decision": "2026-11-30 사용자 결정: 급감한 날은 값은 두고 회색으로 표시, 상관계수에서만 그 달을 뺀다"
+}

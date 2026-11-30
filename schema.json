@@ -1,0 +1,374 @@
+{
+ "note": "한 줄이 무엇인지(grain)는 사람이 정한 것입니다. 조인하기 전에 반드시 봅니다.",
+ "tables": {
+  "accounts": {
+   "grain": "계정 1개",
+   "rows": 4,
+   "columns": [
+    {
+     "name": "account_id",
+     "type": "VARCHAR",
+     "values": [
+      "A_IG",
+      "A_TT",
+      "B_IG",
+      "B_TT"
+     ]
+    },
+    {
+     "name": "brand",
+     "type": "VARCHAR",
+     "values": [
+      "A",
+      "B"
+     ]
+    },
+    {
+     "name": "platform",
+     "type": "VARCHAR",
+     "values": [
+      "IG",
+      "TT"
+     ]
+    },
+    {
+     "name": "started_date",
+     "type": "DATE"
+    }
+   ]
+  },
+  "posts": {
+   "grain": "게시물 1개",
+   "rows": 4098,
+   "columns": [
+    {
+     "name": "post_id",
+     "type": "VARCHAR"
+    },
+    {
+     "name": "account_id",
+     "type": "VARCHAR",
+     "values": [
+      "A_IG",
+      "A_TT",
+      "B_IG",
+      "B_TT"
+     ]
+    },
+    {
+     "name": "posted_date",
+     "type": "DATE"
+    },
+    {
+     "name": "format",
+     "type": "VARCHAR",
+     "values": [
+      "Carousel",
+      "Post",
+      "Reels",
+      "Video"
+     ]
+    },
+    {
+     "name": "category",
+     "type": "VARCHAR",
+     "values": [
+      "매장체험",
+      "신규소식",
+      "정보팁",
+      "트렌드일반"
+     ]
+    },
+    {
+     "name": "boosted",
+     "type": "VARCHAR",
+     "values": [
+      "N",
+      "Y"
+     ]
+    },
+    {
+     "name": "views",
+     "type": "BIGINT"
+    },
+    {
+     "name": "reach",
+     "type": "BIGINT"
+    },
+    {
+     "name": "likes",
+     "type": "BIGINT"
+    },
+    {
+     "name": "comments",
+     "type": "BIGINT"
+    },
+    {
+     "name": "shares",
+     "type": "BIGINT"
+    },
+    {
+     "name": "saves",
+     "type": "BIGINT"
+    },
+    {
+     "name": "recorded_date",
+     "type": "DATE"
+    }
+   ]
+  },
+  "account_monthly": {
+   "grain": "계정 1개 × 한 달",
+   "rows": 95,
+   "columns": [
+    {
+     "name": "account_id",
+     "type": "VARCHAR",
+     "values": [
+      "A_IG",
+      "A_TT",
+      "B_IG",
+      "B_TT"
+     ]
+    },
+    {
+     "name": "month",
+     "type": "VARCHAR"
+    },
+    {
+     "name": "followers_end",
+     "type": "BIGINT"
+    },
+    {
+     "name": "posts_count",
+     "type": "BIGINT"
+    },
+    {
+     "name": "views_total",
+     "type": "BIGINT"
+    },
+    {
+     "name": "interactions_total",
+     "type": "BIGINT"
+    }
+   ]
+  },
+  "content_attributes": {
+   "grain": "게시물 1개의 속성 태그",
+   "rows": 4076,
+   "columns": [
+    {
+     "name": "post_id",
+     "type": "VARCHAR"
+    },
+    {
+     "name": "hook_type",
+     "type": "VARCHAR",
+     "values": [
+      "before_after",
+      "list",
+      "none",
+      "question",
+      "result_first",
+      "결과먼저",
+      "비포애프터",
+      "숫자·리스트",
+      "없음",
+      "질문"
+     ]
+    },
+    {
+     "name": "has_person",
+     "type": "VARCHAR",
+     "values": [
+      "N",
+      "Y"
+     ]
+    },
+    {
+     "name": "audio",
+     "type": "VARCHAR",
+     "values": [
+      "오리지널",
+      "음성설명",
+      "트렌드음원"
+     ]
+    },
+    {
+     "name": "duration_sec",
+     "type": "BIGINT"
+    },
+    {
+     "name": "cta",
+     "type": "VARCHAR",
+     "values": [
+      "공유유도",
+      "댓글유도",
+      "없음",
+      "저장유도"
+     ]
+    },
+    {
+     "name": "campaign_id",
+     "type": "VARCHAR"
+    }
+   ]
+  },
+  "campaigns": {
+   "grain": "캠페인 1건",
+   "rows": 22,
+   "columns": [
+    {
+     "name": "campaign_id",
+     "type": "VARCHAR"
+    },
+    {
+     "name": "brand",
+     "type": "VARCHAR",
+     "values": [
+      "A",
+      "B"
+     ]
+    },
+    {
+     "name": "campaign_name",
+     "type": "VARCHAR"
+    },
+    {
+     "name": "campaign_type",
+     "type": "VARCHAR",
+     "values": [
+      "상시",
+      "시즌",
+      "신제품출시",
+      "할인",
+      "협업"
+     ]
+    },
+    {
+     "name": "start_date",
+     "type": "DATE"
+    },
+    {
+     "name": "end_date",
+     "type": "DATE"
+    },
+    {
+     "name": "planned_budget",
+     "type": "BIGINT"
+    }
+   ]
+  },
+  "ad_spend": {
+   "grain": "광고 1건 (게시물 하나에 광고가 여러 건일 수 있다)",
+   "rows": 622,
+   "columns": [
+    {
+     "name": "ad_id",
+     "type": "VARCHAR"
+    },
+    {
+     "name": "post_id",
+     "type": "VARCHAR"
+    },
+    {
+     "name": "objective",
+     "type": "VARCHAR",
+     "values": [
+      "도달",
+      "조회",
+      "팔로워"
+     ]
+    },
+    {
+     "name": "start_date",
+     "type": "DATE"
+    },
+    {
+     "name": "end_date",
+     "type": "DATE"
+    },
+    {
+     "name": "spend",
+     "type": "DOUBLE"
+    },
+    {
+     "name": "currency",
+     "type": "VARCHAR",
+     "values": [
+      "KRW",
+      "USD"
+     ]
+    },
+    {
+     "name": "paid_impressions",
+     "type": "BIGINT"
+    },
+    {
+     "name": "paid_reach",
+     "type": "BIGINT"
+    }
+   ]
+  },
+  "followers_daily": {
+   "grain": "계정 1개 × 하루",
+   "rows": 2910,
+   "columns": [
+    {
+     "name": "account_id",
+     "type": "VARCHAR",
+     "values": [
+      "A_IG",
+      "A_TT",
+      "B_IG",
+      "B_TT"
+     ]
+    },
+    {
+     "name": "date",
+     "type": "DATE"
+    },
+    {
+     "name": "followers",
+     "type": "BIGINT"
+    }
+   ]
+  },
+  "audience_monthly": {
+   "grain": "계정 1개 × 한 달 × 구분(country · age) × 구간",
+   "rows": 912,
+   "columns": [
+    {
+     "name": "account_id",
+     "type": "VARCHAR",
+     "values": [
+      "A_IG",
+      "A_TT",
+      "B_IG",
+      "B_TT"
+     ]
+    },
+    {
+     "name": "month",
+     "type": "VARCHAR"
+    },
+    {
+     "name": "dimension",
+     "type": "VARCHAR",
+     "values": [
+      "age",
+      "country"
+     ]
+    },
+    {
+     "name": "bucket",
+     "type": "VARCHAR"
+    },
+    {
+     "name": "share_pct",
+     "type": "DOUBLE"
+    }
+   ]
+  }
+ }
+}

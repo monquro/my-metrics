@@ -1,0 +1,50 @@
+{
+  "id": "save_share_rate_by_account",
+  "name": "저장·공유율 (계정별)",
+  "purpose": "계정마다 그달 오가닉 게시물을 본 횟수 가운데 저장 · 공유가 몇 %였는지 잰다. 작년 같은 달과 %p 차이로 비교한다",
+  "kind": "base",
+  "shape": "series",
+  "unit": "%",
+  "scale": 100,
+  "decimals": 2,
+  "yoy": "pp",
+  "elements": {
+    "numerator": "그달 게시물의 저장 + 공유 합 (저장 값이 있는 글만)",
+    "denominator": "같은 글들의 조회(views) 합",
+    "period": "월 단위. 기준은 게시한 달(posted_date). 전년 동월 대비는 12달 전 같은 달과 %p 차이",
+    "filter": "계정마다 따로 (A_IG · A_TT · B_IG · B_TT)",
+    "exclusion": "같은 post_id가 두 번 있으면 한 번만 센다. 광고 게시물(boosted = Y)은 뺀다 — 광고 글 조회에는 유료 노출이 섞여 있다(30일째 광고 글 341개: 광고 노출 합이 조회 합의 82%). 게시 후 30일째 숫자가 아닌 글은 뺀다 — 2024-01~06은 게시 후 7일째에 받은 숫자이고, 2025-12는 아직 30일이 안 됐다. 그런 글이 그 칸의 절반을 넘으면 값을 내지 않고 이유를 적는다. 저장 값이 비어 있는 글은 뺀다 — TT 저장은 2025-07부터만 있다. 비어 있는 글이 그달의 절반을 넘으면 값을 내지 않는다",
+    "min_sample": {
+      "value": 10,
+      "applies_to": "n",
+      "label": "게시물",
+      "reason": "게시물이 10개보다 적은 달은 글 한두 개가 %를 크게 흔든다"
+    }
+  },
+  "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (\n  SELECT *, strftime(posted_date, '%Y-%m') AS month,\n         recorded_date - posted_date AS age_days,\n         posted_date + 30 > (SELECT d FROM last) AS young\n  FROM p\n  WHERE rn = 1 AND boosted = 'N'\n)\nSELECT month, account_id AS grp,\n       CAST(SUM(saves + shares) FILTER (WHERE age_days = 30 AND saves IS NOT NULL) AS DOUBLE) AS numerator,\n       CAST(SUM(views) FILTER (WHERE age_days = 30 AND saves IS NOT NULL) AS DOUBLE) AS denominator,\n       COUNT(*) FILTER (WHERE age_days = 30 AND saves IS NOT NULL) AS n,\n       CASE WHEN COUNT(*) FILTER (WHERE saves IS NULL) > COUNT(*) FILTER (WHERE saves IS NOT NULL) THEN '저장 값이 비어 있는 달이다'\n            ELSE CASE WHEN COUNT(*) FILTER (WHERE age_days = 30) >= COUNT(*) FILTER (WHERE age_days <> 30) THEN NULL\n            WHEN COUNT(*) FILTER (WHERE young) > 0 THEN '덜 자람 — 게시 후 30일이 안 된 글이 대부분이다'\n            ELSE '게시 후 ' || CAST(MIN(age_days) AS VARCHAR) || '일째에 받은 숫자라 뺐다' END END AS note\nFROM b\nGROUP BY ALL\nORDER BY 1, 2",
+  "sources": [
+    "posts.post_id",
+    "posts.account_id",
+    "posts.posted_date",
+    "posts.recorded_date",
+    "posts.boosted",
+    "posts.views",
+    "posts.saves",
+    "posts.shares"
+  ],
+  "rejected": [
+    {
+      "name": "저장 빈 칸을 0으로 세기",
+      "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (\n  SELECT *, strftime(posted_date, '%Y-%m') AS month,\n         recorded_date - posted_date AS age_days,\n         posted_date + 30 > (SELECT d FROM last) AS young\n  FROM p\n  WHERE rn = 1 AND boosted = 'N'\n)\nSELECT month, account_id AS grp,\n       CAST(SUM(COALESCE(saves, 0) + shares) FILTER (WHERE age_days = 30) AS DOUBLE) AS numerator,\n       CAST(SUM(views) FILTER (WHERE age_days = 30) AS DOUBLE) AS denominator\nFROM b\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "TT 2024년 · 2025 상반기가 저장 0인 것처럼 낮게 나와, 2025-07에 갑자기 오른 것처럼 보인다"
+    },
+    {
+      "name": "게시 후 30일이 안 된 숫자도 넣기",
+      "sql": "WITH last AS (SELECT MAX(recorded_date) AS d FROM posts),\np AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY post_id) AS rn FROM posts),\nb AS (\n  SELECT *, strftime(posted_date, '%Y-%m') AS month,\n         recorded_date - posted_date AS age_days,\n         posted_date + 30 > (SELECT d FROM last) AS young\n  FROM p\n  WHERE rn = 1 AND boosted = 'N'\n)\nSELECT month, account_id AS grp,\n       CAST(SUM(saves + shares) FILTER (WHERE saves IS NOT NULL) AS DOUBLE) AS numerator,\n       CAST(SUM(views) FILTER (WHERE saves IS NOT NULL) AS DOUBLE) AS denominator\nFROM b\nGROUP BY ALL\nORDER BY 1, 2",
+      "reason": "2024-01~06은 게시 후 7일째, 2025-12는 30일이 안 된 숫자라 같은 잣대가 아니다"
+    }
+  ],
+  "caveat": "TT 저장·공유율은 이 데이터 안에서는 전년 비교가 안 된다. TT 저장이 2025-07부터만 있어서 작년 같은 달 값이 없다.",
+  "unanswerable": "TT의 전년 대비(작년 저장 값이 없다). 저장 · 공유가 팔로워나 방문으로 이어졌는지.",
+  "decision": "2026-11-30 사용자 결정: TT 저장·공유율은 전년 비교가 안 된다고 패널에 적는다"
+}
